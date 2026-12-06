@@ -84,7 +84,7 @@ export const RecommendationsView: React.FC<{ onSelectStock: (symbol: string) => 
                 </div>
               }
             >
-              <div className="grid grid-cols-5 gap-2 p-2.5 rounded-lg bg-slate-900/80 border border-slate-800/80 text-xs font-mono-num mb-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 p-2.5 rounded-lg bg-slate-900/80 border border-slate-800/80 text-xs font-mono-num mb-3">
                 <div>
                   <div className="text-[10px] text-slate-400">Entry Range</div>
                   <div className="text-slate-100 font-semibold">

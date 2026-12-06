@@ -12,8 +12,12 @@ import {
   Bell,
   History,
   Settings,
+  Menu,
+  X,
+  MoreHorizontal,
 } from 'lucide-react';
 import { apiGet, apiPost } from './api';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { DashboardView } from './views/DashboardView';
 import { ScannerView } from './views/ScannerView';
 import { RecommendationsView } from './views/RecommendationsView';
@@ -42,20 +46,43 @@ const NAV_ITEMS = [
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
+const BOTTOM_TABS: Record<string, string> = {
+  dashboard: 'Home',
+  scanner: 'Scanner',
+  recommendations: 'Picks',
+  watchlist: 'Watchlist',
+  alerts: 'Alerts',
+};
+
 export function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [selectedSymbol, setSelectedSymbol] = useState('RELIANCE.NS');
   const [dashboardData, setDashboardData] = useState<any>(null);
   const [scanLoading, setScanLoading] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [slowStart, setSlowStart] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   const loadDashboard = async () => {
     const res = await apiGet<any>('/api/dashboard');
     setDashboardData(res);
+    setLoadError(false);
   };
 
   useEffect(() => {
-    loadDashboard().catch(() => {});
+    // Free-tier backends sleep when idle; tell the user why the first load is slow.
+    const t = setTimeout(() => setSlowStart(true), 6000);
+    loadDashboard()
+      .catch(() => setLoadError(true))
+      .finally(() => clearTimeout(t));
+    return () => clearTimeout(t);
   }, []);
+
+  const goTo = (id: string) => {
+    setActiveTab(id);
+    setMenuOpen(false);
+    window.scrollTo({ top: 0 });
+  };
 
   const handleRefreshScan = async () => {
     setScanLoading(true);
@@ -75,10 +102,19 @@ export function App() {
   const unreadCount = dashboardData?.unread_alerts || 0;
 
   return (
-    <div className="min-h-screen flex bg-[#090d16] text-slate-100">
-      {/* Sidebar */}
-      <aside className="w-60 shrink-0 bg-[#0b111e] border-r border-slate-800/90 flex flex-col">
-        <div className="p-4 border-b border-slate-800/80">
+    <div className="min-h-dvh flex bg-[#090d16] text-slate-100">
+      {/* Mobile backdrop */}
+      {menuOpen && (
+        <div className="fixed inset-0 z-30 bg-black/60 lg:hidden" onClick={() => setMenuOpen(false)} />
+      )}
+
+      {/* Sidebar (slide-in drawer on mobile, fixed column on desktop) */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#0b111e] border-r border-slate-800/90 flex flex-col transition-transform duration-200 lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:shrink-0 lg:translate-x-0 ${
+          menuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="p-4 border-b border-slate-800/80 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold text-sm">
               IQ
@@ -88,6 +124,13 @@ export function App() {
               <div className="text-[10px] text-slate-400">NSE / BSE Quant Research</div>
             </div>
           </div>
+          <button
+            aria-label="Close menu"
+            className="lg:hidden p-2 -mr-2 text-slate-400 cursor-pointer"
+            onClick={() => setMenuOpen(false)}
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
         <nav className="flex-1 p-2.5 space-y-1 overflow-y-auto">
@@ -97,8 +140,8 @@ export function App() {
             return (
               <button
                 key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                onClick={() => goTo(item.id)}
+                className={`w-full flex items-center justify-between px-3 py-3 lg:py-2 rounded-lg text-sm lg:text-xs font-medium transition-colors cursor-pointer ${
                   active
                     ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/30'
                     : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
@@ -126,18 +169,47 @@ export function App() {
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0">
-        <header className="h-12 px-5 border-b border-slate-800/80 bg-[#0b111e]/80 flex items-center justify-between text-xs">
-          <div className="font-semibold text-slate-200">
-            {NAV_ITEMS.find((n) => n.id === activeTab)?.label}
+        <header className="sticky top-0 z-20 h-12 px-3 sm:px-5 border-b border-slate-800/80 bg-[#0b111e]/95 backdrop-blur flex items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              aria-label="Open menu"
+              className="lg:hidden p-2 -ml-2 text-slate-300 cursor-pointer"
+              onClick={() => setMenuOpen(true)}
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="font-semibold text-slate-200 truncate">
+              {NAV_ITEMS.find((n) => n.id === activeTab)?.label}
+            </div>
           </div>
-          <div className="flex items-center gap-4 text-slate-400 font-mono-num">
-            <span>Market: INDIA (NSE/BSE)</span>
-            <span className="text-sky-300">Feed: Free Delayed/EOD + CSV</span>
-            <span>{dashboardData?.clock?.session?.replace(/_/g, ' ') || 'IST'}</span>
+          <div className="flex items-center gap-4 text-slate-400 font-mono-num shrink-0">
+            <span className="hidden xl:inline">Market: INDIA (NSE/BSE)</span>
+            <span className="hidden md:inline text-sky-300">Feed: Free Delayed/EOD + CSV</span>
+            <span className="text-[10px] sm:text-xs">{dashboardData?.clock?.session?.replace(/_/g, ' ') || 'IST'}</span>
           </div>
         </header>
 
-        <div className="flex-1 p-5 overflow-y-auto">
+        {!dashboardData && (slowStart || loadError) && (
+          <div className="mx-3 sm:mx-5 mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            {loadError
+              ? 'Could not reach the server. It may be waking up (free hosting) — give it a minute, then '
+              : 'Waking up the free server — the first load after idle can take up to ~1–2 minutes. '}
+            {loadError && (
+              <button
+                className="underline cursor-pointer"
+                onClick={() => {
+                  setLoadError(false);
+                  loadDashboard().catch(() => setLoadError(true));
+                }}
+              >
+                retry
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="flex-1 p-3 pb-24 sm:p-5 lg:pb-5">
+          <ErrorBoundary key={activeTab}>
           {activeTab === 'dashboard' && (
             <DashboardView
               data={dashboardData}
@@ -160,8 +232,42 @@ export function App() {
           {activeTab === 'alerts' && <AlertsView />}
           {activeTab === 'backtesting' && <BacktestAndHistoryView />}
           {activeTab === 'settings' && <SettingsView />}
+          </ErrorBoundary>
         </div>
       </main>
+
+      {/* Mobile bottom tab bar */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-20 grid grid-cols-6 border-t border-slate-800 bg-[#0b111e]/95 backdrop-blur pb-[env(safe-area-inset-bottom)]">
+        {Object.keys(BOTTOM_TABS).map((id) => {
+          const item = NAV_ITEMS.find((n) => n.id === id)!;
+          const Icon = item.icon;
+          const active = activeTab === id;
+          return (
+            <button
+              key={id}
+              onClick={() => goTo(id)}
+              className={`relative flex flex-col items-center gap-0.5 py-2 text-[10px] cursor-pointer ${
+                active ? 'text-emerald-300' : 'text-slate-400'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              <span className="truncate max-w-full px-0.5">{BOTTOM_TABS[id]}</span>
+              {id === 'alerts' && unreadCount > 0 && (
+                <span className="absolute top-1 right-[22%] px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+          );
+        })}
+        <button
+          onClick={() => setMenuOpen(true)}
+          className="flex flex-col items-center gap-0.5 py-2 text-[10px] text-slate-400 cursor-pointer"
+        >
+          <MoreHorizontal className="w-5 h-5" />
+          <span>More</span>
+        </button>
+      </nav>
     </div>
   );
 }

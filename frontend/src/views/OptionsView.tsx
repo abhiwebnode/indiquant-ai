@@ -82,7 +82,9 @@ export const OptionsView: React.FC = () => {
           </div>
         )}
 
-        {data?.status === 'PROVIDER_REQUIRED' ? (
+        {!data ? (
+          <div className="text-xs text-slate-400 py-6 text-center">Loading…</div>
+        ) : data.status === 'PROVIDER_REQUIRED' ? (
           <div className="p-5 rounded-xl bg-amber-950/25 border border-amber-700/40 text-xs text-amber-200 flex items-start gap-3">
             <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
             <div className="space-y-1.5">

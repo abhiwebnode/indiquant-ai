@@ -43,14 +43,14 @@ export const Card: React.FC<{ title?: string; subtitle?: string; right?: React.R
   children,
   className = '',
 }) => (
-  <div className={`bg-[#0f1623] border border-slate-800/90 rounded-xl p-4 shadow-sm ${className}`}>
+  <div className={`bg-[#0f1623] border border-slate-800/90 rounded-xl p-3 sm:p-4 shadow-sm min-w-0 ${className}`}>
     {(title || right) && (
-      <div className="flex items-start justify-between gap-3 mb-3">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-3 mb-3">
+        <div className="min-w-0">
           {title && <h3 className="text-sm font-semibold text-slate-100">{title}</h3>}
           {subtitle && <p className="text-xs text-slate-400 mt-0.5">{subtitle}</p>}
         </div>
-        {right}
+        {right && <div className="min-w-0 sm:max-w-[60%]">{right}</div>}
       </div>
     )}
     {children}

@@ -48,12 +48,12 @@ export const ScannerView: React.FC<{ onSelectStock: (symbol: string) => void }> 
         title="Automated Indian Stock Scanner"
         subtitle="Scans NSE/BSE equities across multi-timeframe technicals, volume breakouts, fundamentals & relative strength"
         right={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               value={customTicker}
               onChange={(e) => setCustomTicker(e.target.value)}
               placeholder="Analyze any NSE/BSE (e.g. TATAPOWER)"
-              className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 w-56"
+              className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 w-full sm:w-56"
             />
             <button
               onClick={() => customTicker.trim() && onSelectStock(customTicker.trim())}
