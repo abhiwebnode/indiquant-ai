@@ -101,7 +101,7 @@ class YFinanceFreeProvider:
         )
 
         if not force_refresh:
-            with get_conn() as conn:
+            with get_conn(cache=True) as conn:
                 row = conn.execute(
                     "SELECT * FROM ohlcv_cache WHERE symbol=? AND timeframe=? AND period=?",
                     (symbol, tf, use_period),
@@ -140,7 +140,7 @@ class YFinanceFreeProvider:
 
         prov = validate_ohlcv_df(df, tf, self.name, now_iso, delay_minutes, min_bars)
         if not df.empty:
-            with get_conn() as conn:
+            with get_conn(cache=True) as conn:
                 conn.execute(
                     """
                     INSERT INTO ohlcv_cache
@@ -170,7 +170,7 @@ class YFinanceFreeProvider:
 
     def fetch_fundamentals(self, symbol: str, force_refresh: bool = False) -> FundamentalResult:
         if not force_refresh:
-            with get_conn() as conn:
+            with get_conn(cache=True) as conn:
                 row = conn.execute(
                     "SELECT * FROM fundamentals_cache WHERE symbol=?", (symbol,)
                 ).fetchone()
@@ -315,7 +315,7 @@ class YFinanceFreeProvider:
         metrics["_missing_fields"] = missing
         metrics["_notes"] = notes
 
-        with get_conn() as conn:
+        with get_conn(cache=True) as conn:
             conn.execute(
                 """
                 INSERT INTO fundamentals_cache (symbol, fetched_at, data_source, quality, payload_json)

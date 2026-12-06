@@ -27,3 +27,13 @@ npm run dev
 cd backend
 python -m pytest -v
 ```
+
+## Deployment (all free tier)
+
+- **Frontend** (`frontend/`): Cloudflare Pages or Vercel. Build `npm run build`, output `dist`, env `VITE_API_BASE_URL=<backend URL>`.
+- **Backend** (`backend/`): Render (see `render.yaml`).
+- **Database**: user data (watchlist, portfolio, alerts, settings, recommendations, backtests, F&O imports) is stored in
+  [Turso](https://turso.tech) when `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` are set, so it survives Render restarts.
+  Price/fundamental/scan caches stay in local SQLite (regenerated automatically). Without those env vars everything uses
+  local SQLite, which is what local dev and the tests use.
+- Set `INDIQUANT_CORS_ORIGINS` to the frontend URL once it is live.

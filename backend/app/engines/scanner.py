@@ -154,7 +154,7 @@ def run_universe_scan(
             if horizon == "SWING":
                 rows_out.append(summary)
 
-            with get_conn() as conn:
+            with get_conn(cache=True) as conn:
                 conn.execute(
                     """
                     INSERT INTO scan_results
@@ -194,7 +194,7 @@ def run_universe_scan(
 
 
 def get_cached_scan_results(horizon: str | None = None) -> list[dict[str, Any]]:
-    with get_conn() as conn:
+    with get_conn(cache=True) as conn:
         if horizon:
             rows = rows_to_dicts(
                 conn.execute(
