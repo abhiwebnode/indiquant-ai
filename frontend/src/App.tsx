@@ -125,7 +125,7 @@ export function App() {
 
       {/* Sidebar (slide-in drawer on mobile, fixed column on desktop) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#0b111e] border-r border-slate-800/90 flex flex-col transition-transform duration-200 lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:shrink-0 lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 w-64 max-w-[78vw] bg-[#0b111e] border-r border-slate-800/90 flex flex-col transition-transform duration-200 lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:shrink-0 lg:translate-x-0 ${
           menuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
