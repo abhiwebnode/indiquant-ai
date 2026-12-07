@@ -1,0 +1,12 @@
+name: bhavcopy-sync
+# After NSE close (~18:30 IST, Mon-Fri) fetch the official F&O Bhavcopy and push futures data to the API.
+on:
+  schedule:
+    - cron: "0 13 * * 1-5"
+  workflow_dispatch:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/bhavcopy_sync.py
