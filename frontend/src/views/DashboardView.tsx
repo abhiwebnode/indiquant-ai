@@ -28,13 +28,27 @@ export const DashboardView: React.FC<DashboardProps> = ({
 
   const { sentiment, top_opportunities, active_recommendations, clock } = data;
 
+  if (data.warming && !sentiment) {
+    return (
+      <div className="flex flex-col items-center justify-center h-64 gap-3 text-slate-400 text-sm text-center px-4">
+        <RefreshCw className="w-5 h-5 animate-spin text-emerald-400" />
+        <div>Preparing today&apos;s market scan…</div>
+        <div className="text-xs text-slate-500">First load after the server wakes takes about 20–40 seconds.</div>
+      </div>
+    );
+  }
+
+  const ageMin = data.snapshot_at ? Math.max(0, Math.round((Date.now() - new Date(data.snapshot_at).getTime()) / 60000)) : null;
+  const freshness =
+    ageMin === null ? '' : `${ageMin < 1 ? 'just now' : ageMin < 60 ? `${ageMin} min ago` : `${Math.round(ageMin / 60)} h ago`}${data.refreshing ? ' · refreshing…' : ''}`;
+
   return (
     <div className="space-y-5">
       {/* Top Sentiment & Market Clock Banner */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <Card
           title="AI Market Sentiment (India NSE/BSE)"
-          subtitle={`Last updated: ${sentiment?.market_timestamp ? new Date(sentiment.market_timestamp).toLocaleString('en-IN') : 'Latest EOD'}`}
+          subtitle={`Market data as of ${sentiment?.market_timestamp ? new Date(sentiment.market_timestamp).toLocaleString('en-IN') : 'latest EOD'}${freshness ? ` · scan ${freshness}` : ''}`}
           right={<SentimentBadge sentiment={sentiment?.sentiment || 'NEUTRAL'} />}
           className="lg:col-span-2"
         >

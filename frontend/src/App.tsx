@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   ScanSearch,
@@ -63,10 +63,22 @@ export function App() {
   const [slowStart, setSlowStart] = useState(false);
   const [loadError, setLoadError] = useState(false);
 
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollCount = useRef(0);
+
   const loadDashboard = async () => {
     const res = await apiGet<any>('/api/dashboard');
     setDashboardData(res);
     setLoadError(false);
+    // Server answers instantly with a placeholder/stale snapshot and refreshes in the background:
+    // poll until fresh data arrives (stop after ~3 min).
+    if (pollRef.current) clearTimeout(pollRef.current);
+    if ((res.warming || res.refreshing || res.stale) && pollCount.current < 45) {
+      pollCount.current += 1;
+      pollRef.current = setTimeout(() => loadDashboard().catch(() => {}), 4000);
+    } else {
+      pollCount.current = 0;
+    }
   };
 
   useEffect(() => {
@@ -75,7 +87,10 @@ export function App() {
     loadDashboard()
       .catch(() => setLoadError(true))
       .finally(() => clearTimeout(t));
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      if (pollRef.current) clearTimeout(pollRef.current);
+    };
   }, []);
 
   const goTo = (id: string) => {

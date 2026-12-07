@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
+import threading
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
@@ -39,19 +42,84 @@ from .providers.bhavcopy_provider import ingest_futures_csv, ingest_option_chain
 from .providers.paid_stubs import PAID_PROVIDER_CATALOG
 from .providers.yfinance_provider import YFinanceFreeProvider
 
+log = logging.getLogger(__name__)
 provider = YFinanceFreeProvider()
 _bg_task: asyncio.Task | None = None
+
+# --- Dashboard snapshot (stale-while-revalidate) -------------------------------------------
+# The last computed dashboard (sentiment + top opportunities) is stored in the persistent DB so a
+# cold-started instance can answer instantly, then refresh in the background.
+SNAPSHOT_KEY = "dashboard"
+SNAPSHOT_FRESH_SEC = SCAN_INTERVAL_MINUTES * 60
+_refresh_lock = threading.Lock()
+_refreshing = False
+
+
+def _save_snapshot(sentiment: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    payload = {"sentiment": sentiment, "top_opportunities": rows[:10]}
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO snapshots (key, payload_json, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at",
+            (SNAPSHOT_KEY, json.dumps(payload, default=str), utc_now_iso()),
+        )
+
+
+def _load_snapshot() -> tuple[dict[str, Any], str] | None:
+    with get_conn() as conn:
+        row = conn.execute("SELECT payload_json, updated_at FROM snapshots WHERE key = ?", (SNAPSHOT_KEY,)).fetchone()
+    if not row:
+        return None
+    try:
+        return json.loads(row["payload_json"]), row["updated_at"]
+    except Exception:
+        return None
+
+
+def refresh_dashboard_snapshot(limit: int = 10) -> bool:
+    """Recompute sentiment + quick scan and store it. Single-flight: returns False if one is already running."""
+    global _refreshing
+    with _refresh_lock:
+        if _refreshing:
+            return False
+        _refreshing = True
+    try:
+        preview = compute_market_sentiment(provider)
+        rows = run_universe_scan(provider, limit=limit, sentiment_label=preview["sentiment"])
+        sentiment = compute_market_sentiment(provider, scan_rows=rows)
+        _save_snapshot(sentiment, rows)
+        return True
+    except Exception:
+        log.exception("dashboard snapshot refresh failed")
+        return False
+    finally:
+        with _refresh_lock:
+            _refreshing = False
+
+
+def _kick_refresh() -> None:
+    if not _refreshing:
+        threading.Thread(target=refresh_dashboard_snapshot, daemon=True, name="dashboard-refresh").start()
+
+
+def _age_seconds(iso: str) -> float:
+    try:
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(iso.replace("Z", "+00:00"))).total_seconds()
+    except Exception:
+        return float("inf")
 
 
 async def _background_scanner_loop() -> None:
     """Periodic background scan & recommendation lifecycle monitor."""
-    await asyncio.sleep(5)
+    await asyncio.sleep(2)
     while True:
         try:
-            # Non-blocking execution in threadpool
+            # Non-blocking execution in threadpool. Pre-warm happens here on the first pass, so the
+            # dashboard snapshot is usually ready before (or soon after) the first visitor arrives.
+            await asyncio.to_thread(refresh_dashboard_snapshot)
             await asyncio.to_thread(monitor_active_recommendations, provider)
         except Exception:
-            pass
+            log.exception("background scan loop error")
         await asyncio.sleep(SCAN_INTERVAL_MINUTES * 60)
 
 
@@ -177,14 +245,22 @@ def get_universe():
 
 @app.get("/api/dashboard")
 def get_dashboard():
-    scan_rows = get_cached_scan_results("SWING")
-    if not scan_rows:
-        # Initial quick warm scan on top 10 leaders so dashboard has real market data immediately
-        sentiment_preview = compute_market_sentiment(provider)
-        scan_rows = run_universe_scan(provider, limit=10, sentiment_label=sentiment_preview["sentiment"])
-        sentiment = compute_market_sentiment(provider, scan_rows=scan_rows)
+    """Returns instantly: cached snapshot if present (flagged stale when old), else a `warming` placeholder."""
+    snap = _load_snapshot()
+    warming = False
+    snapshot_at = None
+    stale = False
+    if snap:
+        payload, snapshot_at = snap
+        sentiment = payload.get("sentiment")
+        scan_rows = payload.get("top_opportunities", [])
+        stale = _age_seconds(snapshot_at) > SNAPSHOT_FRESH_SEC
+        if stale:
+            _kick_refresh()
     else:
-        sentiment = compute_market_sentiment(provider, scan_rows=scan_rows)
+        sentiment, scan_rows = None, []
+        warming = True
+        _kick_refresh()
 
     with get_conn() as conn:
         active_recs = rows_to_dicts(
@@ -204,6 +280,10 @@ def get_dashboard():
         "top_opportunities": scan_rows[:10],
         "active_recommendations": active_recs,
         "unread_alerts": unread_alerts,
+        "warming": warming,
+        "refreshing": _refreshing,
+        "stale": stale,
+        "snapshot_at": snapshot_at,
         "data_disclaimer": (
             "Research & decision-support only (SEBI RA/IA registration required for public advice). "
             "Free Yahoo Finance feed provides EOD & ~15m delayed intraday bars; no automated trading."
@@ -215,6 +295,10 @@ def get_dashboard():
 def trigger_scan(limit: int = Query(18, ge=5, le=50)):
     sentiment = compute_market_sentiment(provider)
     results = run_universe_scan(provider, limit=limit, sentiment_label=sentiment["sentiment"])
+    try:
+        _save_snapshot(compute_market_sentiment(provider, scan_rows=results), results)
+    except Exception:
+        log.exception("could not save dashboard snapshot after manual scan")
     monitor_res = monitor_active_recommendations(provider)
     return {
         "scanned_stocks": len(results),
