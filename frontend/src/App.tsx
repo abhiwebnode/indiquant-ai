@@ -93,6 +93,19 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    // Keep data fresh while the tab is open: re-check every 3 min, and when returning to the tab.
+    const tick = () => {
+      if (document.visibilityState === 'visible') loadDashboard().catch(() => {});
+    };
+    const id = setInterval(tick, 180000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, []);
+
   const goTo = (id: string) => {
     setActiveTab(id);
     setMenuOpen(false);
