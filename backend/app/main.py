@@ -319,12 +319,31 @@ def get_dashboard():
     }
 
 
+@app.get("/api/indices")
+def list_indices():
+    from .markets.registry import INDEX_LABELS, index_members
+    return {"indices": [
+        {"id": k, "label": INDEX_LABELS.get(k, k), "count": len(v)}
+        for k, v in sorted(index_members().items(), key=lambda kv: list(INDEX_LABELS).index(kv[0]) if kv[0] in INDEX_LABELS else 99)
+    ]}
+
+
 @app.post("/api/scanner/run")
-def trigger_scan(limit: int = Query(18, ge=5, le=50)):
+def trigger_scan(limit: int = Query(18, ge=5, le=50), index: str | None = None):
+    from .markets.registry import index_members
+    symbols = None
+    if index:
+        symbols = index_members().get(index.upper())
+        if not symbols:
+            raise HTTPException(status_code=404, detail=f"Unknown index {index}")
     sentiment = compute_market_sentiment(provider)
-    results = run_universe_scan(provider, limit=limit, sentiment_label=sentiment["sentiment"])
+    results = run_universe_scan(provider, limit=limit, sentiment_label=sentiment["sentiment"], symbols=symbols)
     try:
+        if index:
+            raise RuntimeError("dashboard snapshot is only saved for the default scan")
         _save_snapshot(compute_market_sentiment(provider, scan_rows=results), results)
+    except RuntimeError:
+        pass
     except Exception:
         log.exception("could not save dashboard snapshot after manual scan")
     monitor_res = monitor_active_recommendations(provider)
@@ -342,8 +361,13 @@ def list_scan_results(
     sector: str | None = None,
     cap_tier: str | None = None,
     action: str | None = None,
+    index: str | None = None,
 ):
     rows = get_cached_scan_results(horizon)
+    if index:
+        from .markets.registry import index_members
+        members = set(index_members().get(index.upper(), []))
+        rows = [r for r in rows if r.get("symbol") in members]
     if sector:
         rows = [r for r in rows if r.get("sector", "").lower() == sector.lower()]
     if cap_tier:

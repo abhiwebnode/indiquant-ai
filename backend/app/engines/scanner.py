@@ -108,6 +108,7 @@ def run_universe_scan(
     limit: int = 18,
     sentiment_label: str = "NEUTRAL",
     persist_recs: bool = True,
+    symbols: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Scan curated Indian universe, rank by signal strength, R:R & data quality, and cache in SQLite."""
     nifty_res = provider.fetch_ohlcv("^NSEI", "1d")
@@ -115,7 +116,8 @@ def run_universe_scan(
     now = utc_now_iso()
     rows_out: list[dict[str, Any]] = []
 
-    for meta in INDIAN_STOCK_UNIVERSE[:limit]:
+    targets = [get_stock_meta(x) for x in symbols] if symbols else INDIAN_STOCK_UNIVERSE
+    for meta in targets[:limit]:
         analysis = scan_single_stock(meta.symbol, provider, nifty_df=nifty_df, sentiment_label=sentiment_label)
         daily_tech = analysis["daily_technicals"]
         if not daily_tech.get("valid"):

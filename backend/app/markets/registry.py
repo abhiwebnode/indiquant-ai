@@ -163,3 +163,46 @@ def get_stock_meta(symbol: str) -> StockMeta:
         fo_eligible=False,
         lot_size=1,
     )
+
+
+# ---- Index membership (dropdown in the Scanner) ----
+# backend/app/markets/indices.json is refreshed weekly from NSE's official constituent files
+# (scripts/sync_indices.py, GitHub Actions). Without it, only indices tagged on the built-in list exist.
+import json as _json
+from pathlib import Path as _Path
+
+INDEX_LABELS = {
+    "NIFTY50": "Nifty 50",
+    "NIFTYNEXT50": "Nifty Next 50",
+    "NIFTY100": "Nifty 100",
+    "NIFTY200": "Nifty 200",
+    "NIFTYMIDCAP100": "Nifty Midcap 100",
+    "NIFTYSMALLCAP100": "Nifty Smallcap 100",
+    "NIFTYBANK": "Nifty Bank",
+    "NIFTYIT": "Nifty IT",
+    "NIFTYAUTO": "Nifty Auto",
+    "NIFTYPHARMA": "Nifty Pharma",
+    "NIFTYFMCG": "Nifty FMCG",
+    "NIFTYMETAL": "Nifty Metal",
+    "NIFTYENERGY": "Nifty Energy",
+    "NIFTYREALTY": "Nifty Realty",
+    "NIFTY500": "Nifty 500 (built-in list)",
+}
+
+
+def index_members() -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    f = _Path(__file__).with_name("indices.json")
+    if f.exists():
+        try:
+            for k, syms in _json.loads(f.read_text()).items():
+                out[k] = [normalize_indian_symbol(x) for x in syms]
+        except Exception:
+            pass
+    for st in INDIAN_STOCK_UNIVERSE:  # fallback / built-in tags
+        for tag in st.indices:
+            if tag not in out:
+                out.setdefault("_builtin_" + tag, []).append(st.symbol)
+    for k in [k for k in out if k.startswith("_builtin_")]:
+        out[k[9:]] = out.pop(k)
+    return out

@@ -11,23 +11,35 @@ export const ScannerView: React.FC<{ onSelectStock: (symbol: string) => void }> 
   const [rows, setRows] = useState<any[]>([]);
   const [scanning, setScanning] = useState(false);
   const [customTicker, setCustomTicker] = useState('');
+  const [indexId, setIndexId] = useState('NIFTY50');
+  const [indices, setIndices] = useState<{ id: string; label: string; count: number }[]>([]);
 
   const load = async () => {
     const params = new URLSearchParams({ horizon });
     if (actionFilter) params.set('action', actionFilter);
     if (capFilter) params.set('cap_tier', capFilter);
+    if (indexId) params.set('index', indexId);
     const res = await apiGet<{ results: any[] }>(`/api/scanner/results?${params.toString()}`);
     setRows(res.results);
   };
 
   useEffect(() => {
     load();
-  }, [horizon, actionFilter, capFilter]);
+  }, [horizon, actionFilter, capFilter, indexId]);
+
+  useEffect(() => {
+    apiGet<{ indices: any[] }>('/api/indices')
+      .then((r) => {
+        setIndices(r.indices);
+        if (r.indices.length && !r.indices.some((i) => i.id === 'NIFTY50')) setIndexId(r.indices[0].id);
+      })
+      .catch(() => {});
+  }, []);
 
   const runFullScan = async () => {
     setScanning(true);
     try {
-      await apiPost('/api/scanner/run?limit=25');
+      await apiPost(`/api/scanner/run?limit=50&index=${encodeURIComponent(indexId)}`);
       await load();
     } finally {
       setScanning(false);
@@ -49,6 +61,17 @@ export const ScannerView: React.FC<{ onSelectStock: (symbol: string) => void }> 
         subtitle="Scans NSE/BSE equities across multi-timeframe technicals, volume breakouts, fundamentals & relative strength"
         right={
           <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={indexId}
+              onChange={(e) => setIndexId(e.target.value)}
+              className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"
+            >
+              {indices.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.label} ({i.count})
+                </option>
+              ))}
+            </select>
             <input
               value={customTicker}
               onChange={(e) => setCustomTicker(e.target.value)}
@@ -67,7 +90,7 @@ export const ScannerView: React.FC<{ onSelectStock: (symbol: string) => void }> 
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
-              {scanning ? 'Scanning 25 Stocks...' : 'Scan Universe (25)'}
+              {scanning ? 'Scanning…' : 'Scan this index'}
             </button>
           </div>
         }
