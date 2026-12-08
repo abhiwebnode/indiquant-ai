@@ -38,7 +38,7 @@ from .markets.registry import (
     get_stock_meta,
     normalize_indian_symbol,
 )
-from .providers.bhavcopy_provider import ingest_futures_csv, ingest_option_chain_csv
+from .providers.bhavcopy_provider import ingest_futures_csv, ingest_option_chain_csv, save_option_chain_snapshot
 from .providers.paid_stubs import PAID_PROVIDER_CATALOG
 from .providers.yfinance_provider import YFinanceFreeProvider
 
@@ -102,6 +102,18 @@ def _kick_refresh() -> None:
         threading.Thread(target=refresh_dashboard_snapshot, daemon=True, name="dashboard-refresh").start()
 
 
+def refresh_upstox_option_chains() -> dict:
+    """Pull NIFTY/BANKNIFTY option chains from Upstox (free) during market hours. No-op without a token."""
+    from .providers import upstox_client as up
+    out: dict = {}
+    if not up.ENABLED:
+        return out
+    for und in ("NIFTY", "BANKNIFTY"):
+        snap = up.fetch_option_chain(und)
+        out[und] = save_option_chain_snapshot(snap, "Upstox Option Chain API") if snap else 0
+    return out
+
+
 def _age_seconds(iso: str) -> float:
     try:
         return (datetime.now(timezone.utc) - datetime.fromisoformat(iso.replace("Z", "+00:00"))).total_seconds()
@@ -118,6 +130,8 @@ async def _background_scanner_loop() -> None:
             # dashboard snapshot is usually ready before (or soon after) the first visitor arrives.
             await asyncio.to_thread(refresh_dashboard_snapshot)
             await asyncio.to_thread(monitor_active_recommendations, provider)
+            if get_market_clock_status().get("is_market_open"):
+                await asyncio.to_thread(refresh_upstox_option_chains)
         except Exception:
             log.exception("background scan loop error")
         await asyncio.sleep(SCAN_INTERVAL_MINUTES * 60)
@@ -431,6 +445,15 @@ def import_futures_csv(req: FuturesCSVRequest):
 @app.get("/api/options/chain")
 def get_option_chain(underlying: str | None = None, dte: int = Query(7, ge=1, le=90)):
     return analyze_option_chain_snapshot(underlying=underlying, dte_days=dte)
+
+
+@app.post("/api/options/refresh-upstox")
+def refresh_options_from_upstox():
+    from .providers import upstox_client as up
+    if not up.ENABLED:
+        raise HTTPException(status_code=400, detail="UPSTOX_ANALYTICS_TOKEN is not configured.")
+    res = refresh_upstox_option_chains()
+    return {"saved_contracts": res, "last_error": up.last_error}
 
 
 @app.post("/api/options/import-csv")

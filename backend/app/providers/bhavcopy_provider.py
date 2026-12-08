@@ -107,6 +107,21 @@ def ingest_option_chain_csv(
     return {"imported_contracts": len(strikes), "underlying": underlying.upper(), "expiry": expiry}
 
 
+def save_option_chain_snapshot(payload: dict[str, Any], source_name: str) -> int:
+    """Store an already-parsed option chain (same shape the CSV importer writes)."""
+    now = utc_now_iso()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO fo_snapshots
+            (snapshot_type, underlying, expiry, source_name, market_timestamp, uploaded_at, payload_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            ("OPTION_CHAIN", payload["underlying"], payload["expiry"], source_name, now, now, json.dumps(payload)),
+        )
+    return len(payload["rows"])
+
+
 def _to_float(val: str | None) -> float | None:
     if val is None or val == "" or val == "-":
         return None

@@ -124,3 +124,55 @@ def fetch_ohlcv(symbol: str, timeframe: str) -> pd.DataFrame | None:
         last_error = f"{type(exc).__name__}: {exc}"
         log.warning("Upstox fetch failed for %s %s: %s", symbol, timeframe, last_error)
         return None
+
+
+INDEX_KEYS = {"NIFTY": "NSE_INDEX|Nifty 50", "BANKNIFTY": "NSE_INDEX|Nifty Bank"}
+API_V2 = "https://api.upstox.com/v2"
+
+
+def _get_json(url: str) -> dict:
+    return json.loads(_http_get(url, {"Authorization": f"Bearer {TOKEN}", "Accept": "application/json"}))
+
+
+def fetch_option_chain(underlying: str) -> dict | None:
+    """Nearest-expiry option chain for NIFTY/BANKNIFTY -> {underlying, spot_price, expiry, rows[]} (or None)."""
+    global last_error
+    if not ENABLED or underlying.upper() not in INDEX_KEYS:
+        return None
+    try:
+        key = urllib.parse.quote(INDEX_KEYS[underlying.upper()], safe="")
+        contracts = _get_json(f"{API_V2}/option/contract?instrument_key={key}").get("data") or []
+        today = date.today().isoformat()
+        expiries = sorted({c["expiry"][:10] for c in contracts if c.get("expiry") and c["expiry"][:10] >= today})
+        if not expiries:
+            last_error = "no option expiries returned"
+            return None
+        expiry = expiries[0]
+        chain = _get_json(f"{API_V2}/option/chain?instrument_key={key}&expiry_date={expiry}").get("data") or []
+        rows, spot = [], None
+        for item in chain:
+            spot = item.get("underlying_spot_price") or spot
+            for side, typ in (("call_options", "CE"), ("put_options", "PE")):
+                o = item.get(side) or {}
+                md, gk = o.get("market_data") or {}, o.get("option_greeks") or {}
+                oi, prev = float(md.get("oi") or 0), float(md.get("prev_oi") or 0)
+                rows.append(
+                    {
+                        "strike": float(item["strike_price"]),
+                        "option_type": typ,
+                        "ltp": float(md.get("ltp") or 0),
+                        "oi": oi,
+                        "change_in_oi": oi - prev,
+                        "iv": float(gk.get("iv") or 0),
+                        "volume": float(md.get("volume") or 0),
+                    }
+                )
+        if not rows or not spot:
+            last_error = "option chain empty"
+            return None
+        last_error = None
+        return {"underlying": underlying.upper(), "spot_price": float(spot), "expiry": expiry, "rows": rows}
+    except Exception as exc:
+        last_error = f"option chain: {exc}"
+        log.warning("Upstox option chain failed: %s", last_error)
+        return None
