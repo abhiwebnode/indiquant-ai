@@ -223,6 +223,20 @@ class SettingsUpdateRequest(BaseModel):
 
 # -------------------- Routes --------------------
 
+@app.get("/api/data-source")
+def data_source():
+    """Shows whether the free Upstox feed is active (no secrets exposed)."""
+    from .providers import upstox_client as up
+    info = {"upstox_enabled": up.ENABLED, "last_error": up.last_error}
+    if up.ENABLED:
+        df = up.fetch_ohlcv("RELIANCE.NS", "5m")
+        info["test_symbol"] = "RELIANCE.NS"
+        info["bars"] = 0 if df is None else len(df)
+        info["last_bar"] = None if df is None or df.empty else str(df.index[-1])
+        info["last_error"] = up.last_error
+    return info
+
+
 @app.get("/api/health")
 def health():
     return {

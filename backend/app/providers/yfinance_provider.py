@@ -16,6 +16,7 @@ from ..config import (
     OHLCV_CACHE_TTL_INTRADAY_SEC,
 )
 from ..db import get_conn, utc_now_iso
+from . import upstox_client
 from .base import (
     DataProvenance,
     DataQualityStatus,
@@ -117,11 +118,18 @@ class YFinanceFreeProvider:
                         return OHLCVResult(symbol=symbol, timeframe=tf, df=df, provenance=prov)
 
         now_iso = utc_now_iso()
+        source_name = self.name
         try:
-            with _yf_lock:
-                ticker = yf.Ticker(symbol)
-                raw_df = ticker.history(period=use_period, interval=tf, auto_adjust=True)
-            df = _normalize_df(raw_df)
+            up_df = upstox_client.fetch_ohlcv(symbol, tf) if upstox_client.ENABLED else None
+            if up_df is not None and len(up_df) >= min_bars:
+                df = _normalize_df(up_df)
+                source_name = "Upstox API (free, near real-time)"
+                delay_minutes = 0
+            else:
+                with _yf_lock:
+                    ticker = yf.Ticker(symbol)
+                    raw_df = ticker.history(period=use_period, interval=tf, auto_adjust=True)
+                df = _normalize_df(raw_df)
         except Exception as exc:
             return OHLCVResult(
                 symbol=symbol,
@@ -138,7 +146,7 @@ class YFinanceFreeProvider:
                 ),
             )
 
-        prov = validate_ohlcv_df(df, tf, self.name, now_iso, delay_minutes, min_bars)
+        prov = validate_ohlcv_df(df, tf, source_name, now_iso, delay_minutes, min_bars)
         if not df.empty:
             with get_conn(cache=True) as conn:
                 conn.execute(
@@ -160,7 +168,7 @@ class YFinanceFreeProvider:
                         use_period,
                         now_iso,
                         prov.market_timestamp,
-                        self.name,
+                        source_name,
                         prov.quality.value,
                         delay_minutes,
                         _df_to_json(df),
