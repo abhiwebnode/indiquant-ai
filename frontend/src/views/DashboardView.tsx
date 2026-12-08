@@ -11,6 +11,14 @@ interface DashboardProps {
   onNavigate: (tab: string) => void;
 }
 
+// Daily bars carry a midnight timestamp: show just the trading date, not a misleading "12:00 am".
+function fmtAsOf(ts: string): string {
+  const d = new Date(ts);
+  return /T00:00:00/.test(ts)
+    ? `${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} (daily bar)`
+    : d.toLocaleString('en-IN');
+}
+
 export const DashboardView: React.FC<DashboardProps> = ({
   data,
   loading,
@@ -48,7 +56,7 @@ export const DashboardView: React.FC<DashboardProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <Card
           title="AI Market Sentiment (India NSE/BSE)"
-          subtitle={`Market data as of ${sentiment?.market_timestamp ? new Date(sentiment.market_timestamp).toLocaleString('en-IN') : 'latest EOD'}${freshness ? ` · scan ${freshness}` : ''}`}
+          subtitle={`Market data as of ${sentiment?.market_timestamp ? fmtAsOf(sentiment.market_timestamp) : 'latest EOD'}${freshness ? ` · scan ${freshness}` : ''}`}
           right={<SentimentBadge sentiment={sentiment?.sentiment || 'NEUTRAL'} />}
           className="lg:col-span-2"
         >
